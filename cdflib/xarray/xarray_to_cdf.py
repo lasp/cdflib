@@ -264,6 +264,32 @@ def _dtype_to_fillval(
         return np.str_(" ")
 
 
+def _fillval_for_nan_conversion(
+    var: xr.DataArray,
+) -> Union[np.number, np.str_, np.datetime64, np.complex128]:
+    # Use the declared integer FILLVAL when it can be represented exactly in the
+    # output type. This includes integers promoted to float64 by cdf_to_xarray.
+    fill_value = _dtype_to_fillval(var)
+    datatype, _ = _dtype_to_cdf_type(var)
+    if datatype not in (1, 2, 4, 11, 12, 14, 22, 41, 45) or "FILLVAL" not in var.attrs:
+        return fill_value
+
+    declared = np.asarray(var.attrs["FILLVAL"])
+    if declared.size != 1 or declared.dtype.kind not in "iu":
+        return fill_value
+
+    value = int(declared.item())
+    dtype = np.asarray(fill_value).dtype
+    if dtype.kind in "iu":
+        limits = np.iinfo(dtype)
+        if limits.min <= value <= limits.max:
+            return dtype.type(value)
+    elif -(2**31) <= value <= 2**32 - 1:
+        return np.float64(value)
+
+    return fill_value
+
+
 def _convert_nans_to_fillval(var_data: xr.Dataset, terminate_on_warning: bool = False) -> xr.Dataset:
     new_data = var_data
 
@@ -272,7 +298,7 @@ def _convert_nans_to_fillval(var_data: xr.Dataset, terminate_on_warning: bool = 
         fill_value = _dtype_to_fillval(data_array)
         if fill_value.dtype.type != np.datetime64:  # type: ignore
             try:
-                new_data[var_name] = new_data[var_name].fillna(fill_value)
+                new_data[var_name] = new_data[var_name].fillna(_fillval_for_nan_conversion(data_array))
             except:
                 pass
         var_att_dict = {}
@@ -288,7 +314,7 @@ def _convert_nans_to_fillval(var_data: xr.Dataset, terminate_on_warning: bool = 
         fill_value = _dtype_to_fillval(data_array)
         if fill_value.dtype.type != np.datetime64:  # type: ignore
             try:
-                new_data[var_name] = new_data[var_name].fillna(fill_value)
+                new_data[var_name] = new_data[var_name].fillna(_fillval_for_nan_conversion(data_array))
             except:
                 pass
         var_att_dict = {}
@@ -972,7 +998,9 @@ def xarray_to_cdf(
         SPDF ISTP epoch predicate are always written without compression. This includes scalar, record-varying
         CDF_EPOCH, CDF_EPOCH16, and CDF_TIME_TT2000 variables, except for ``range_epoch``.
     nan_to_fillval : bool, optional
-        Convert all np.nan and np.datetime64('NaT') to the standard CDF FILLVALs.
+        Convert all np.nan and np.datetime64('NaT') to CDF FILLVALs.
+        Use a declared scalar integer FILLVAL for supported integer or float64 output when it is exactly representable;
+        otherwise use the standard CDF fill value for the output type.
 
     Returns
     -------
