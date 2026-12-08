@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from cdflib import CDF
+from cdflib import CDF, cdfwrite
 from cdflib.xarray import cdf_to_xarray, xarray_to_cdf
 
 # To run these tests use `pytest --remote-data`
@@ -603,3 +603,162 @@ def test_numpy_string_array():
     x = cdf_to_xarray("hello.cdf", to_datetime=True)
     assert x["data"][2] == "c"
     os.remove("hello.cdf")
+
+
+@pytest.mark.parametrize(
+    "cdf_type, dtype",
+    [
+        ("CDF_INT1", np.int8),
+        ("CDF_BYTE", np.int8),
+        ("CDF_INT2", np.int16),
+        ("CDF_INT4", np.int32),
+        ("CDF_UINT1", np.uint8),
+        ("CDF_UINT2", np.uint16),
+        ("CDF_UINT4", np.uint32),
+    ],
+)
+@pytest.mark.parametrize("custom_fill", [False, True])
+@pytest.mark.parametrize("istp", [False, True])
+def test_integer_fillval_read_write(tmp_path, cdf_type, dtype, custom_fill, istp):
+    bounds = np.iinfo(dtype)
+    fill = 42 if custom_fill else bounds.min if bounds.min < 0 else bounds.max
+    raw = np.array([bounds.min + (fill == bounds.min), fill, bounds.max - (fill == bounds.max)], dtype=dtype)
+    file_path = tmp_path / "integer_fillval.cdf"
+    with cdfwrite.CDF(file_path) as writer:
+        writer.write_var(
+            {"Variable": "counts", "Data_Type": getattr(writer, cdf_type), "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []},
+            var_attrs={"FILLVAL": [int(fill), cdf_type]},
+            var_data=raw,
+        )
+
+    data = cdf_to_xarray(file_path, fillval_to_nan=True)
+    expected = raw.astype(np.float64)
+    expected[1] = np.nan
+    np.testing.assert_array_equal(data["counts"].values, expected)
+    assert data["counts"].dtype == np.float64
+    assert data["counts"].attrs["FILLVAL"] == fill
+
+    raw_data = cdf_to_xarray(file_path, fillval_to_nan=False)
+    assert raw_data["counts"].dtype == raw.dtype
+    np.testing.assert_array_equal(raw_data["counts"].values, raw)
+
+    # The writer infers the CDF type from the current Xarray dtype.
+    # Preserve the declared fill value even though masking promoted the dtype.
+    output = tmp_path / "integer_fillval_roundtrip.cdf"
+    xarray_to_cdf(data, output, istp=istp)
+    with CDF(output) as reader:
+        assert reader.varinq("counts").Data_Type_Description == "CDF_DOUBLE"
+        assert reader.attget("FILLVAL", "counts").Data == fill
+        if istp:
+            assert reader.attget("FILLVAL", "counts").Data_Type == "CDF_DOUBLE"
+        np.testing.assert_array_equal(reader.varget("counts"), raw.astype(np.float64))
+    roundtrip = cdf_to_xarray(output, fillval_to_nan=True)
+    np.testing.assert_array_equal(roundtrip["counts"].values, expected)
+
+    # A caller can still explicitly request the original integer CDF type.
+    explicit = data.copy(deep=True)
+    explicit["counts"].attrs["CDF_DATA_TYPE"] = cdf_type
+    integer_output = tmp_path / "integer_fillval_explicit.cdf"
+    xarray_to_cdf(explicit, integer_output, istp=istp)
+    with CDF(integer_output) as reader:
+        assert reader.varinq("counts").Data_Type_Description in (
+            ("CDF_INT1", "CDF_BYTE") if cdf_type in ("CDF_INT1", "CDF_BYTE") else (cdf_type,)
+        )
+        assert reader.attget("FILLVAL", "counts").Data == fill
+        np.testing.assert_array_equal(reader.varget("counts"), raw)
+    np.testing.assert_array_equal(cdf_to_xarray(integer_output, fillval_to_nan=True)["counts"].values, expected)
+
+
+@pytest.mark.parametrize(
+    "values, fill, expected_dtype",
+    [
+        ([0, 1], 42, np.int32),
+        ([42], 42, np.float64),
+        ([42, 42], 42, np.float64),
+    ],
+)
+def test_integer_fillval_promotion_only_on_match(tmp_path, values, fill, expected_dtype):
+    file_path = tmp_path / "integer_fillval_match.cdf"
+    raw = np.array(values, dtype=np.int32)
+    with cdfwrite.CDF(file_path) as writer:
+        writer.write_var(
+            {"Variable": "counts", "Data_Type": writer.CDF_INT4, "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []},
+            var_attrs={"FILLVAL": [fill, "CDF_INT4"]},
+            var_data=raw,
+        )
+    data = cdf_to_xarray(file_path, fillval_to_nan=True)["counts"]
+    assert data.dtype == expected_dtype
+    np.testing.assert_array_equal(data.isnull().values, raw == fill)
+    np.testing.assert_array_equal(data.values[raw != fill], raw[raw != fill])
+
+
+def test_integer_fillval_int8_not_promoted(tmp_path):
+    file_path = tmp_path / "int8_fillval.cdf"
+    raw = np.array([2**53 + 1, np.iinfo(np.int64).min, -(2**53 + 1)], dtype=np.int64)
+    with cdfwrite.CDF(file_path) as writer:
+        writer.write_var(
+            {"Variable": "counts", "Data_Type": writer.CDF_INT8, "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []},
+            var_attrs={"FILLVAL": [int(raw[1]), "CDF_INT8"]},
+            var_data=raw,
+        )
+    data = cdf_to_xarray(file_path, fillval_to_nan=True)["counts"]
+    assert data.dtype == np.int64
+    np.testing.assert_array_equal(data.values, raw)
+
+
+@pytest.mark.parametrize("nan_to_fillval", [False, True])
+def test_integer_fillval_export_after_calculation(tmp_path, nan_to_fillval):
+    file_path = tmp_path / "integer_fillval_calculation.cdf"
+    with cdfwrite.CDF(file_path) as writer:
+        writer.write_var(
+            {"Variable": "counts", "Data_Type": writer.CDF_INT4, "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []},
+            var_attrs={"FILLVAL": [42, "CDF_INT4"]},
+            var_data=np.array([1, 42, 2], dtype=np.int32),
+        )
+    data = cdf_to_xarray(file_path, fillval_to_nan=True)
+    data["counts"].values[0] = 1.5
+    output = tmp_path / "integer_fillval_calculation_output.cdf"
+    xarray_to_cdf(data, output, istp=True, nan_to_fillval=nan_to_fillval)
+    with CDF(output) as reader:
+        assert reader.varinq("counts").Data_Type_Description == "CDF_DOUBLE"
+        np.testing.assert_array_equal(reader.varget("counts"), [1.5, 42 if nan_to_fillval else np.nan, 2])
+    np.testing.assert_array_equal(cdf_to_xarray(output, fillval_to_nan=True)["counts"].values, [1.5, np.nan, 2])
+
+
+@pytest.mark.parametrize("as_coordinate", [False, True])
+@pytest.mark.parametrize("explicit_integer", [False, True])
+def test_integer_fillval_writer_preserves_declared_data_marker(tmp_path, as_coordinate, explicit_integer):
+    attrs = {"FILLVAL": np.int32(42)}
+    if explicit_integer:
+        attrs["CDF_DATA_TYPE"] = "CDF_INT4"
+    counts = xr.Variable(["record0"], np.array([1.0, np.nan, 2.0]), attrs)
+    dataset = xr.Dataset(coords={"counts": counts}) if as_coordinate else xr.Dataset({"counts": counts})
+    path = tmp_path / "declared_marker.cdf"
+    xarray_to_cdf(dataset, path, istp=False)
+    with CDF(path) as reader:
+        assert reader.varinq("counts").Data_Type_Description == ("CDF_INT4" if explicit_integer else "CDF_DOUBLE")
+        assert reader.attget("FILLVAL", "counts").Data == 42
+        np.testing.assert_array_equal(reader.varget("counts"), [1, 42, 2])
+
+
+def test_integer_fillval_writer_leaves_unrelated_attribute_conversion_unchanged(tmp_path):
+    counts = xr.Variable(["record0"], np.array([1.0, np.nan, 2.0]), {"FILLVAL": np.int32(42), "other": np.float64(np.nan)})
+    dataset = xr.Dataset({"counts": counts})
+    path = tmp_path / "declared_marker_metadata.cdf"
+    xarray_to_cdf(dataset, path, istp=False)
+    with CDF(path) as reader:
+        np.testing.assert_array_equal(reader.varget("counts"), [1, 42, 2])
+        assert reader.attget("other", "counts").Data == np.float64(-1e31)
+
+
+def test_integer_fillval_absent_does_not_promote(tmp_path):
+    path = tmp_path / "no_fillval.cdf"
+    raw = np.array([1, np.iinfo(np.int32).min, 2], dtype=np.int32)
+    with cdfwrite.CDF(path) as writer:
+        writer.write_var(
+            {"Variable": "counts", "Data_Type": writer.CDF_INT4, "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []},
+            var_data=raw,
+        )
+    data = cdf_to_xarray(path, fillval_to_nan=True)["counts"]
+    assert data.dtype == raw.dtype
+    np.testing.assert_array_equal(data.values, raw)

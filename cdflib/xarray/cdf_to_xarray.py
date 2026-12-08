@@ -290,6 +290,32 @@ def _convert_fillvals_to_nan(var_data: npt.NDArray, var_atts: Dict[str, Any], va
         return var_data
 
     new_data = var_data
+    if (
+        "FILLVAL" in var_atts
+        and var_properties.Data_Type_Description
+        in (
+            "CDF_INT1",
+            "CDF_BYTE",
+            "CDF_INT2",
+            "CDF_INT4",
+            "CDF_UINT1",
+            "CDF_UINT2",
+            "CDF_UINT4",
+        )
+        and new_data.dtype.kind in "iu"
+        and new_data.dtype.itemsize <= 4
+    ):
+        fill = np.asarray(var_atts["FILLVAL"])
+        if fill.size == 1 and fill.dtype.kind in "iu":
+            value = int(fill.item())
+            limits = np.iinfo(new_data.dtype)
+            if limits.min <= value <= limits.max:
+                # Compare before promotion to preserve integer identity.
+                mask = new_data == new_data.dtype.type(value)
+                if mask.any():
+                    new_data = new_data.astype(np.float64)
+                    new_data[mask] = np.nan
+            return new_data
     if "FILLVAL" in var_atts:
         if var_properties.Data_Type_Description in (
             "CDF_FLOAT",
@@ -698,7 +724,9 @@ def cdf_to_xarray(filename: str, to_datetime: bool = True, to_unixtime: bool = F
     to_unixtime :  bool, optional
         Whether or not to convert CDF_EPOCH/EPOCH_16/TT2000 to unixtime, or leave them as is
     fillval_to_nan : bool, optional
-        If True, any data values that match the FILLVAL attribute for a variable will be set to NaN
+        If True, matching FILLVALs in supported numeric variables are replaced by NaN (or NaT for datetime data).
+        Ordinary integer variables up to 32 bits are promoted to float64 only when they contain a matching FILLVAL.
+        CDF_INT8 is left unchanged to avoid rounding valid 64-bit integers.
 
     Returns
     -------
