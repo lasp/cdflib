@@ -166,6 +166,7 @@ class CDFepoch:
         milliseconds: Optional[npt.NDArray] = None,
         microseconds: Optional[npt.NDArray] = None,
         nanoseconds: Optional[npt.NDArray] = None,
+        unit: str = "ns",
     ) -> npt.NDArray[np.datetime64]:
         """
         Take date components and return a numpy datetime array.
@@ -185,7 +186,7 @@ class CDFepoch:
 
         arrays: List[npt.NDArray[np.datetime64]] = [np.array(v, dtype=t) for t, v in zip(types, vals)]
         total_datetime = np.array(sum(arrays[1:], arrays[0]))
-        total_datetime = np.where(nat_positions, np.datetime64("NaT", "ns"), total_datetime)
+        total_datetime = np.where(nat_positions, np.datetime64("NaT", unit), total_datetime)
         return total_datetime
 
     @classmethod
@@ -206,6 +207,17 @@ class CDFepoch:
         fillval_locations = np.all((times[:, 0:7] == [9999, 12, 31, 23, 59, 59, 999]), axis=1)
         padval_locations = np.all((times[:, 0:7] == [0, 1, 1, 0, 0, 0, 0]), axis=1)
         nan_locations = np.logical_or(fillval_locations, padval_locations)
+
+        # datetime64[ns] only spans 1677-09-21 to 2262-04-11. NumPy >= 2.5 raises when a
+        # date is outside of that, older versions silently wrap around to a wrong date.
+        days = cls._compose_date(nan_locations, *times.T[:3], unit="D")
+        out_of_range = (days <= np.datetime64("1677-09-21", "D")) | (days >= np.datetime64("2262-04-11", "D"))
+        if np.any(out_of_range):
+            year, month, day = times[out_of_range][0, :3].astype(int)
+            raise OverflowError(
+                f"{year:04d}-{month:02d}-{day:02d} is outside of the range of datetime64[ns] (1677-09-21 to 2262-04-11)"
+            )
+
         return cls._compose_date(nan_locations, *times.T[:9]).astype("datetime64[ns]")
 
     @staticmethod

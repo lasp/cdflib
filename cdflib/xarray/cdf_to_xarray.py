@@ -69,8 +69,14 @@ def _convert_cdf_time_types(
             new_atts[att] = attr_data
         else:
             if to_datetime:
-                time_converted_attrs.append(att)
-                new_atts[att] = cdfepoch.to_datetime(np.array(attr_data))
+                try:
+                    new_atts[att] = cdfepoch.to_datetime(np.array(attr_data))
+                    time_converted_attrs.append(att)
+                except OverflowError as e:
+                    # Limits such as VALIDMAX are often far in the future. Keep the
+                    # original number rather than failing to read the whole file.
+                    logger.warning(f"Attribute {att} was not converted to datetime: {e}")
+                    new_atts[att] = attr_data
             elif to_unixtime:
                 time_converted_attrs.append(att)
                 new_atts[att] = cdfepoch.unixtime(np.array(attr_data))

@@ -254,6 +254,29 @@ def test_parse_cdftt2000():
     assert cdfepoch().to_datetime(parsed).astype("datetime64[us]").item() == datetime(2004, 3, 1, 12, 24, 22, 351793)
 
 
+@pytest.mark.parametrize(
+    "cdf_time",
+    [
+        np.float64(253399535999999.0),  # CDF_EPOCH, 8029-11-28 (the value from issue 353)
+        np.array([63745056000000.0, 253399535999999.0]),  # CDF_EPOCH, only one of the dates is out of range
+        np.int64(9223372036854775807),  # CDF_TIME_TT2000, 2292-04-11
+        cdfepoch.compute_epoch([1600, 1, 1, 0, 0, 0, 0]),
+    ],
+)
+def test_to_datetime_out_of_range(cdf_time):
+    # datetime64[ns] only spans 1677-09-21 to 2262-04-11
+    with pytest.raises(OverflowError, match="outside of the range of datetime64"):
+        cdfepoch.to_datetime(cdf_time)
+
+
+def test_to_datetime_near_range_limits():
+    earliest = cdfepoch.compute_epoch([1677, 9, 22, 0, 0, 0, 0])
+    latest = cdfepoch.compute_epoch([2262, 4, 10, 0, 0, 0, 0])
+    limits = np.array([earliest, latest, -1.0e31])
+    expected = np.array(["1677-09-22", "2262-04-10", "NaT"], dtype="datetime64[ns]")
+    np.testing.assert_array_equal(cdfepoch.to_datetime(limits), expected)
+
+
 def test_findepochrange_cdfepoch():
     start_time = "2013-12-01T12:24:22.000"
     end_time = "2014-12-01T12:24:22.000"

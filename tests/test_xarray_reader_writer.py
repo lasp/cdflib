@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from cdflib import CDF
+from cdflib import CDF, cdfwrite
 from cdflib.xarray import cdf_to_xarray, xarray_to_cdf
 
 # To run these tests use `pytest --remote-data`
@@ -548,6 +548,26 @@ def test_xarray_to_cdf_preserves_istp_float_epoch_attributes(tmp_path):
     round_trip = cdf_to_xarray(file_path, to_datetime=True)
     assert round_trip["epoch"].attrs["VALIDMIN"] == np.float32(-1e38)
     assert round_trip["epoch"].attrs["VALIDMAX"] == np.float32(1e38)
+
+
+def test_cdf_to_xarray_keeps_out_of_range_time_attributes(tmp_path):
+    pytest.importorskip("xarray")
+
+    # A VALIDMAX that does not fit in datetime64[ns] should not prevent the file from being read (issue 353)
+    validmax = 253399535999999.0
+    file_path = tmp_path / "out_of_range_validmax.cdf"
+    var_spec = {"Variable": "epoch", "Data_Type": 31, "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []}
+    var_attrs = {"VALIDMIN": [63429523200000.0, "CDF_EPOCH"], "VALIDMAX": [validmax, "CDF_EPOCH"]}
+    with cdfwrite.CDF(file_path) as cdf:
+        cdf.write_var(var_spec, var_attrs=var_attrs, var_data=np.array([63745056000000.0, 63745056004000.0]))
+
+    epoch = cdf_to_xarray(file_path, to_datetime=True)["epoch"]
+
+    expected = np.array(["2020-01-01T00:00:00", "2020-01-01T00:00:04"], dtype="datetime64[ns]")
+    np.testing.assert_array_equal(epoch.values, expected)
+    assert epoch.attrs["VALIDMIN"] == np.datetime64("2010-01-01", "ns")
+    assert epoch.attrs["VALIDMAX"] == validmax
+    assert epoch.attrs["TIME_ATTRS"] == ["VALIDMIN"]
 
 
 def test_smoke(cdf_path, tmp_path):
