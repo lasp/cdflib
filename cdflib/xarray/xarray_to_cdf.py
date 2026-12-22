@@ -726,12 +726,14 @@ def _variable_attribute_checker(dataset: xr.Dataset, epoch_list: List[str], term
                                 if depend_number != 1:
                                     corresponding_label_key = f"LABL_PTR_{depend_number}"
                             if corresponding_label_key:
-                                if corresponding_label_key not in d[var].attrs:
+                                if corresponding_label_key not in d[var].attrs and not (
+                                    corresponding_label_key == "LABL_PTR_1" and "LABLAXIS" in d[var].attrs
+                                ):
                                     _warn_or_except(
                                         f"ISTP Compliance Warning: {corresponding_label_key} attribute is required for variable {var} with its current DISPLAY_TYPE and VAR_TYPE, because there are {depend_number} or more dimensions.",
                                         terminate_on_warning,
                                     )
-                                else:
+                                elif corresponding_label_key in d[var].attrs:
                                     if (
                                         d[var].attrs[corresponding_label_key] in dataset
                                         or d[var].attrs[corresponding_label_key] in dataset.coords
