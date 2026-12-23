@@ -257,16 +257,39 @@ def test_parse_cdftt2000():
 @pytest.mark.parametrize(
     "cdf_time",
     [
-        np.float64(253399535999999.0),  # CDF_EPOCH, 8029-11-28 (the value from issue 353)
-        np.array([63745056000000.0, 253399535999999.0]),  # CDF_EPOCH, only one of the dates is out of range
-        np.int64(9223372036854775807),  # CDF_TIME_TT2000, 2292-04-11
-        cdfepoch.compute_epoch([1600, 1, 1, 0, 0, 0, 0]),
+        np.float64(315569519999999.0),  # CDF_EPOCH, 9999-12-31T23:59:59.999, the ISTP fill value
+        np.float64(315569347199999.0),  # CDF_EPOCH, 9999-12-29T23:59:59.999, the fill value from issue 353
+        cdfepoch.compute_epoch([9999, 1, 1, 0, 0, 0, 0]),
+        np.int64(-9223372036854775808),  # CDF_TIME_TT2000 fill value
     ],
 )
-def test_to_datetime_out_of_range(cdf_time):
+def test_to_datetime_year_9999_is_nat(cdf_time, caplog):
+    np.testing.assert_array_equal(cdfepoch.to_datetime(cdf_time), np.array(["NaT"], dtype="datetime64[ns]"))
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    "cdf_time",
+    [
+        cdfepoch.compute_epoch([3000, 1, 1, 0, 0, 0, 0]),
+        cdfepoch.compute_epoch([1600, 1, 1, 0, 0, 0, 0]),
+        np.int64(9223372036854775807),  # The largest CDF_TIME_TT2000, in the year 2292
+        np.float64(1.0e38),  # Not a date at all
+        np.float64(-1.0e38),
+    ],
+)
+def test_to_datetime_out_of_range_is_nat_with_warning(cdf_time, caplog):
     # datetime64[ns] only spans 1677-09-21 to 2262-04-11
-    with pytest.raises(OverflowError, match="outside of the range of datetime64"):
-        cdfepoch.to_datetime(cdf_time)
+    np.testing.assert_array_equal(cdfepoch.to_datetime(cdf_time), np.array(["NaT"], dtype="datetime64[ns]"))
+    assert len(caplog.records) == 1
+    assert str(cdf_time) in caplog.text
+
+
+def test_to_datetime_out_of_range_keeps_other_dates(caplog):
+    cdf_times = np.array([cdfepoch.compute_epoch([year, 1, 1, 0, 0, 0, 0]) for year in (2020, 3000, 4000, 9999, 2021)])
+    expected = np.array(["2020-01-01", "NaT", "NaT", "NaT", "2021-01-01"], dtype="datetime64[ns]")
+    np.testing.assert_array_equal(cdfepoch.to_datetime(cdf_times), expected)
+    assert "2 time(s)" in caplog.text
 
 
 def test_to_datetime_near_range_limits():

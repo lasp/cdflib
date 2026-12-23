@@ -550,14 +550,17 @@ def test_xarray_to_cdf_preserves_istp_float_epoch_attributes(tmp_path):
     assert round_trip["epoch"].attrs["VALIDMAX"] == np.float32(1e38)
 
 
-def test_cdf_to_xarray_keeps_out_of_range_time_attributes(tmp_path):
+def test_cdf_to_xarray_out_of_range_time_attributes(tmp_path, caplog):
     pytest.importorskip("xarray")
 
-    # A VALIDMAX that does not fit in datetime64[ns] should not prevent the file from being read (issue 353)
-    validmax = 253399535999999.0
-    file_path = tmp_path / "out_of_range_validmax.cdf"
+    # Time attributes that do not fit in datetime64[ns] should not prevent the file from being read (issue 353)
+    file_path = tmp_path / "out_of_range_time_attributes.cdf"
     var_spec = {"Variable": "epoch", "Data_Type": 31, "Num_Elements": 1, "Rec_Vary": True, "Dim_Sizes": []}
-    var_attrs = {"VALIDMIN": [63429523200000.0, "CDF_EPOCH"], "VALIDMAX": [validmax, "CDF_EPOCH"]}
+    var_attrs = {
+        "FILLVAL": [315569347199999.0, "CDF_EPOCH"],  # 9999-12-29T23:59:59.999
+        "VALIDMIN": [63429523200000.0, "CDF_EPOCH"],  # 2010-01-01
+        "VALIDMAX": [94670899200000.0, "CDF_EPOCH"],  # 3000-01-01
+    }
     with cdfwrite.CDF(file_path) as cdf:
         cdf.write_var(var_spec, var_attrs=var_attrs, var_data=np.array([63745056000000.0, 63745056004000.0]))
 
@@ -565,9 +568,12 @@ def test_cdf_to_xarray_keeps_out_of_range_time_attributes(tmp_path):
 
     expected = np.array(["2020-01-01T00:00:00", "2020-01-01T00:00:04"], dtype="datetime64[ns]")
     np.testing.assert_array_equal(epoch.values, expected)
+    assert np.isnat(epoch.attrs["FILLVAL"])
     assert epoch.attrs["VALIDMIN"] == np.datetime64("2010-01-01", "ns")
-    assert epoch.attrs["VALIDMAX"] == validmax
-    assert epoch.attrs["TIME_ATTRS"] == ["VALIDMIN"]
+    assert np.isnat(epoch.attrs["VALIDMAX"])
+    # Only VALIDMAX is worth a warning, the year 9999 is a fill value
+    assert "94670899200000.0" in caplog.text
+    assert "315569347199999.0" not in caplog.text
 
 
 def test_smoke(cdf_path, tmp_path):
