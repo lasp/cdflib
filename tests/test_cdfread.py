@@ -39,7 +39,8 @@ def test_nonexist_path_with_extra_suffix_errors(cdf_path):
     bad_path = str(cdf_path) + "INVALID"
     with pytest.raises(FileNotFoundError, match="not found"):
         CDF(bad_path)
-        
+
+
 def test_varget_no_records(tmp_path):
     # A variable with no written records (max_rec = -1) should return an empty array
     fn = tmp_path / "no_records.cdf"

@@ -78,10 +78,8 @@ def timeit(fn, path, runs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", help="CDF file to read")
-    parser.add_argument("--runs", type=int, default=7,
-                        help="timed runs per library (default 7)")
-    parser.add_argument("--profile", action="store_true",
-                        help="also cProfile one cdflib read")
+    parser.add_argument("--runs", type=int, default=7, help="timed runs per library (default 7)")
+    parser.add_argument("--profile", action="store_true", help="also cProfile one cdflib read")
     args = parser.parse_args()
 
     import numpy
@@ -100,13 +98,14 @@ def main():
     for name, fn in (("cdflib", cdflib_read), ("pycdfpp", pycdfpp_read)):
         samples = timeit(fn, args.file, args.runs)
         results[name] = statistics.median(samples)
-        print(f"{name:8s}: median {results[name] * 1e3:8.1f} ms   "
-              f"min {min(samples) * 1e3:8.1f} ms   "
-              f"runs {[round(s * 1e3) for s in samples]}")
+        print(
+            f"{name:8s}: median {results[name] * 1e3:8.1f} ms   "
+            f"min {min(samples) * 1e3:8.1f} ms   "
+            f"runs {[round(s * 1e3) for s in samples]}"
+        )
 
     ratio = results["cdflib"] / results["pycdfpp"]
-    print(f"\ngap         : cdflib is {ratio:.2f}x slower than pycdfpp "
-          f"on this file/machine")
+    print(f"\ngap         : cdflib is {ratio:.2f}x slower than pycdfpp " f"on this file/machine")
 
     if args.profile:
         print("\n== cProfile: one cdflib read, top 18 by self time ==")
