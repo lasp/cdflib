@@ -4,10 +4,25 @@ Changelog
 1.3.17
 ======
 
-epochs
-------
+- Preserve complex values in nonsparse EPOCH16 writes by @vera-rubin in https://github.com/lasp/cdflib/pull/347
+- Allow cdf_to_xarray to accept CDF instances, as well as filenames by @jphastings in https://github.com/lasp/cdflib/pull/351
+- Allow LABLAXIS to satisfy the LABL_PTR_1 ISTP requirement by @bryan-harter in https://github.com/lasp/cdflib/pull/354
 - ``to_datetime`` now returns ``NaT`` for every date in the year 9999, not only for the exact ISTP fill value (#353)
 - ``to_datetime`` now returns ``NaT`` and logs a warning for any other date that does not fit in ``datetime64[ns]`` (1677-09-21 to 2262-04-11). Before, numpy 2.5 raised an ``OverflowError`` and older versions returned a wrong date
+
+1.3.16
+======
+- Handle TT2000 leap seconds and adjust unixtime mapping
+
+1.3.15
+======
+- Read zVariable pad value at correct offset when dims are NOVARY
+- Restore TT2000 typing for integer epoch attributes
+
+1.3.14
+======
+- Fix datetime conversion failures observed with NumPy 2.5
+- Do not silently read a different file for a non-existent path with a suffix
 
 1.3.13
 ======
