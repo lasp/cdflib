@@ -1,6 +1,14 @@
 Changelog
 =========
 
+1.3.17
+======
+
+epochs
+------
+- ``to_datetime`` now returns ``NaT`` for every date in the year 9999, not only for the exact ISTP fill value (#353)
+- ``to_datetime`` now returns ``NaT`` and logs a warning for any other date that does not fit in ``datetime64[ns]`` (1677-09-21 to 2262-04-11). Before, numpy 2.5 raised an ``OverflowError`` and older versions returned a wrong date
+
 1.3.13
 ======
 

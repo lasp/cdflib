@@ -8,6 +8,7 @@ from typing import List, Optional, Tuple, Union
 import numpy as np
 import numpy.typing as npt
 
+from cdflib.logging import logger
 from cdflib.utils import _squeeze_or_scalar_complex, _squeeze_or_scalar_real
 
 LEAPSEC_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "CDFLeapSeconds.txt")
@@ -198,14 +199,29 @@ class CDFepoch:
 
         Notes:
             Because of datetime64 limitations, CDF_EPOCH16 precision is only kept to the nearest nanosecond.
+            Fill, pad and other year 9999 values are returned as NaT. Any other date that does not fit in
+            datetime64[ns] (1677-09-21 to 2262-04-11) is also returned as NaT, and a warning is logged.
 
         """
         times = cls.breakdown(cdf_time)
         times = np.atleast_2d(times)
 
-        fillval_locations = np.all((times[:, 0:7] == [9999, 12, 31, 23, 59, 59, 999]), axis=1)
+        # The ISTP fill value is 9999-12-31T23:59:59.999, but some files use another date in the year 9999
+        fillval_locations = times[:, 0] == 9999
         padval_locations = np.all((times[:, 0:7] == [0, 1, 1, 0, 0, 0, 0]), axis=1)
         nan_locations = np.logical_or(fillval_locations, padval_locations)
+
+        # NumPy >= 2.5 raises when a date does not fit in datetime64[ns], older versions silently wrap
+        # around to a wrong date. Use NaT instead, so that files with unusual dates can still be read.
+        yyyymmdd = times[:, :3].astype(float) @ [10000, 100, 1]
+        out_of_range = ~nan_locations & ((yyyymmdd <= 16770921) | (yyyymmdd >= 22620411))
+        if np.any(out_of_range):
+            logger.warning(
+                f"{np.count_nonzero(out_of_range)} time(s) do not fit in datetime64[ns] (1677-09-21 to 2262-04-11) "
+                f"and were set to NaT, the first is {np.ravel(cdf_time)[out_of_range][0]}"
+            )
+            nan_locations = np.logical_or(nan_locations, out_of_range)
+
         return cls._compose_date(nan_locations, *times.T[:9]).astype("datetime64[ns]")
 
     @staticmethod
