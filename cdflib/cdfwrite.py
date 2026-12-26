@@ -2390,11 +2390,7 @@ class CDF:
                                 odata += str(adata[y]).ljust(num_elems, "\x00")
                         elif isinstance(adata, np.ndarray):
                             size2 = adata.size
-                            for y in range(0, size2):
-                                if adata.ndim > 0:
-                                    bdata = adata[y]
-                                else:
-                                    bdata = adata
+                            for bdata in adata.flat:
                                 odata += str(bdata).ljust(num_elems, "\x00")
                         else:
                             size2 = 1

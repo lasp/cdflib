@@ -783,3 +783,23 @@ def test_zvariable_novary_dim_pad(tmp_path):
     varinq = cdf_read(fn).varinq("Variable1")
     assert varinq.Dim_Sizes == [3]
     assert varinq.Pad[0] == -7
+
+
+def test_write_string_array_with_two_dimensions(tmp_path):
+    fn = tmp_path / fnbasic
+    data = np.array([[["a", "bb", "ccc"], ["d", "ee", "fff"]]] * 4)
+    spec: Dict[str, Any] = {
+        "Variable": "v",
+        "Data_Type": 51,
+        "Num_Elements": 3,
+        "Rec_Vary": True,
+        "Dim_Sizes": [2, 3],
+    }
+
+    tfile = cdf_create(fn, {})
+    tfile.write_var(spec, var_data=data)
+    tfile.close()
+
+    back = cdf_read(fn).varget("v")
+    assert back.shape == data.shape
+    assert (back == data).all()
