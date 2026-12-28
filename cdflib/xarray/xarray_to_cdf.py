@@ -275,10 +275,15 @@ def _fillval_for_nan_conversion(
         return fill_value
 
     declared = np.asarray(var.attrs["FILLVAL"])
-    if declared.size != 1 or declared.dtype.kind not in "iu":
+    if declared.size != 1 or declared.dtype.kind not in "iuf":
         return fill_value
 
-    value = int(declared.item())
+    # ISTP writes the marker as CDF_DOUBLE after promotion. Never truncate it.
+    marker = declared.item()
+    if declared.dtype.kind == "f" and not (np.isfinite(marker) and marker == np.trunc(marker)):
+        return fill_value
+
+    value = int(marker)
     dtype = np.asarray(fill_value).dtype
     if dtype.kind in "iu":
         limits = np.iinfo(dtype)

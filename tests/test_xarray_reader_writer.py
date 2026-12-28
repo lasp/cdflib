@@ -655,6 +655,14 @@ def test_integer_fillval_read_write(tmp_path, cdf_type, dtype, custom_fill, istp
     roundtrip = cdf_to_xarray(output, fillval_to_nan=True)
     np.testing.assert_array_equal(roundtrip["counts"].values, expected)
 
+    # A second export must keep the missing sample masked after the marker becomes a float.
+    second = tmp_path / "integer_fillval_second.cdf"
+    xarray_to_cdf(roundtrip, second, istp=istp)
+    with CDF(second) as reader:
+        assert reader.attget("FILLVAL", "counts").Data == fill
+        np.testing.assert_array_equal(reader.varget("counts"), raw.astype(np.float64))
+    np.testing.assert_array_equal(cdf_to_xarray(second, fillval_to_nan=True)["counts"].values, expected)
+
     # A caller can still explicitly request the original integer CDF type.
     explicit = data.copy(deep=True)
     explicit["counts"].attrs["CDF_DATA_TYPE"] = cdf_type
