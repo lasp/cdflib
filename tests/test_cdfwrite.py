@@ -783,3 +783,54 @@ def test_zvariable_novary_dim_pad(tmp_path):
     varinq = cdf_read(fn).varinq("Variable1")
     assert varinq.Dim_Sizes == [3]
     assert varinq.Pad[0] == -7
+
+
+# (data type, dimensions)
+SPARSE_PAD_CASES = [
+    (22, [4]),
+    (22, []),
+    (21, [3]),
+    (4, [2]),
+    (12, [2]),
+    (32, [2]),
+]
+
+
+def _write_sparse(fn, data_type, dims, sparse, encoding, records):
+    spec: Dict[str, Any] = {
+        "Variable": "v",
+        "Data_Type": data_type,
+        "Num_Elements": 1,
+        "Rec_Vary": True,
+        "Dim_Sizes": dims,
+        "Sparse": sparse,
+    }
+    n = dims[0] if dims else 1
+    kwargs = {"cdf_spec": {"Encoding": encoding}} if encoding else {}
+    with cdfwrite.CDF(fn, **kwargs) as f:
+        f.write_var(spec, var_data=[records, np.ones((len(records), n))])
+
+
+# (data type, dimensions, encoding, sparse mode)
+SPARSE_PAD_PARAMS = [
+    (dt, dims, encoding, sparse)
+    for dt, dims in SPARSE_PAD_CASES
+    for encoding in (None, 1)
+    for sparse in ("pad_sparse", "prev_sparse")
+]
+
+
+# Missing sparse records must be filled with the pad value, in the file's byte order.
+# Records 0 and 2 are written, record 1 is missing. For prev_sparse, records 0 and 1
+# come before the first written record (2) and are filled with the pad value.
+@pytest.mark.parametrize("data_type,dims,encoding,sparse", SPARSE_PAD_PARAMS)
+def test_sparse_missing_records_use_pad_value(tmp_path, data_type, dims, encoding, sparse):
+    fn = tmp_path / fnbasic
+    records = [0, 2] if sparse == "pad_sparse" else [2, 3]
+    _write_sparse(fn, data_type, dims, sparse, encoding, records)
+    with cdfread.CDF(fn) as reader:
+        values = np.asarray(reader.varget("v"))
+        pad = np.asarray(reader.varinq("v").Pad).ravel()[0]
+    missing = values[1] if sparse == "pad_sparse" else values[0]
+    np.testing.assert_array_equal(np.asarray(missing).ravel(), np.full(np.asarray(missing).size, pad, dtype=values.dtype))
+    np.testing.assert_array_equal(np.asarray(values[records[0]]).ravel(), np.ones(np.asarray(values[records[0]]).size))
