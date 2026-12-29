@@ -1986,9 +1986,8 @@ class CDF:
             else:
                 return data.ljust(num_elems, "\x00").encode(self.string_encoding)
         elif isinstance(data, np.ndarray):
-            data_stream = data.real.tobytes()
-            data_stream += data.imag.tobytes()
-            return data_stream
+            # Encode in the file's byte order; _read_data swaps it back to native.
+            return data.astype(data.dtype.newbyteorder(self._convert_option())).tobytes()  # type: ignore
         else:
             return data.tobytes()
 
